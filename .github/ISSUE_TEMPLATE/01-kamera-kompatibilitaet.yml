@@ -1,0 +1,49 @@
+name: Kamerabeispiel und Kompatibilität
+description: Reiche radiometrische Originaldateien für die Unterstützung einer weiteren Kamera ein.
+title: "[Kamera] Hersteller Modell – Dateiformat"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Das Issue und seine Anhänge sind öffentlich. Bitte nutze neutrale Testaufnahmen,
+        die du öffentlich teilen darfst, und prüfe Bild und Metadaten vor dem Hochladen.
+        [Hinweise für Testaufnahmen](https://github.com/robertbuss85-stack/ThermoSuite/blob/main/CONTRIBUTING.md#kamerakompatibilit%C3%A4t)
+  - type: input
+    id: camera
+    attributes:
+      label: Hersteller und Kameramodell
+      placeholder: Hersteller, Modell, optional Modellvariante
+    validations:
+      required: true
+  - type: input
+    id: capture
+    attributes:
+      label: Aufnahme-App und Firmware
+      description: Gib nach Möglichkeit App-Name, Version, Betriebssystem und Firmware an.
+  - type: input
+    id: format
+    attributes:
+      label: Dateiformat und Aufnahmemodus
+      placeholder: Radiometrisches JPEG, Aufnahme direkt aus der Kamera-App
+    validations:
+      required: true
+  - type: textarea
+    id: archive
+    attributes:
+      label: Kameradateien als ZIP anhängen
+      description: Ziehe die ZIP mit ein bis drei unveränderten radiometrischen Originaldateien in dieses Feld.
+    validations:
+      required: true
+  - type: textarea
+    id: measurements
+    attributes:
+      label: Vergleichswerte aus der Herstellersoftware
+      description: Hilfreich sind Bildminimum, Bildmaximum, ein Messpunkt mit Position und ein Screenshot der Herstellersoftware. Gib die verwendete Temperatur-Einheit an.
+  - type: checkboxes
+    id: permissions
+    attributes:
+      label: Freigabe der Aufnahmen
+      options:
+        - label: Ich darf die Dateien öffentlich teilen und zur Entwicklung und Prüfung der Kamerakompatibilität bereitstellen.
+          required: true
+        - label: Die Dateien dürfen außerdem im ThermoSuite-Repository als öffentlicher Testdatensatz gespeichert und weitergegeben werden.

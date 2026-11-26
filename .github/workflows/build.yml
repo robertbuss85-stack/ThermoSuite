@@ -1,0 +1,56 @@
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            preset: windows
+            artifact: windows-x64
+          - runner: ubuntu-24.04
+            preset: unix
+            artifact: linux-x64
+          - runner: macos-15
+            preset: unix
+            artifact: macos
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Linux build and deployment tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build p7zip-full patchelf libssl-dev libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+      - name: macOS build tools
+        if: runner.os == 'macOS'
+        run: |
+          if ! command -v 7zz >/dev/null && ! command -v 7z >/dev/null; then brew install sevenzip; fi
+          if ! command -v ninja >/dev/null; then brew install ninja; fi
+          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+      - name: Qt 6.11.2 from the official SDK repository
+        run: python .github/scripts/install_qt.py "${{ runner.temp }}/thermosuite-qt"
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }} --parallel
+      - run: ctest --preset ${{ matrix.preset }}
+      - name: Assemble portable application
+        run: cmake --install build/${{ matrix.preset }} --config Release --prefix dist/ThermoSuite
+      - name: Preserve permissions and framework symlinks
+        run: tar -czf ThermoSuite-${{ matrix.artifact }}.tar.gz -C dist ThermoSuite
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ThermoSuite-${{ matrix.artifact }}
+          path: ThermoSuite-${{ matrix.artifact }}.tar.gz
+          if-no-files-found: error

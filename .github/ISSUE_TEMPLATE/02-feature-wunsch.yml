@@ -1,0 +1,23 @@
+name: Feature-Wunsch
+description: Schlage eine neue Funktion oder eine Verbesserung für ThermoSuite vor.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Bei welcher Arbeit fehlt dir etwas?
+      description: Beschreibe kurz, was du heute machst und an welcher Stelle du Unterstützung brauchst.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Wie soll die Funktion arbeiten?
+      description: Beschreibe, was du anklicken oder eingeben möchtest und welches Ergebnis du erwartest.
+    validations:
+      required: true
+  - type: textarea
+    id: examples
+    attributes:
+      label: Beispiele oder Ergänzungen
+      description: Hänge bei Bedarf ein eigenes, zur Veröffentlichung freigegebenes Beispiel oder einen Screenshot an.

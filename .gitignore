@@ -1,0 +1,10 @@
+/build/
+/dist/
+/fixtures/
+/CMakeUserPresets.json
+Xinf_*.jpg
+*.sqlite
+*.sqlite-*
+*.tsm
+.env
+.env.*
