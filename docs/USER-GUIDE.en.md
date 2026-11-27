@@ -34,7 +34,7 @@ When ThermoSuite detects a supported InfiRay inset, it offers three additional m
 | **Nebeneinander** (Side by side) | Shows the thermal image on the left and the reference on the right |
 | **Überlagert** (Overlay) | Blends the visible image with adjustable opacity. Initially it uses the inset's original position. After saving a crop, it overlays that crop across the thermal image. |
 
-Open **Klarbild zuschneiden** (Crop visible image). Adjust zoom and position while comparing recognizable features in both panels. When there is no margin in the direction you move, ThermoSuite zooms in slightly. **Mittig zurücksetzen** resets the crop to the center. **Zuschnitt speichern** saves it with the image. The crop follows the thermal raster's aspect ratio. Features at different distances can still be offset because of parallax. Temperatures always refer to the thermal raster.
+Open **Klarbild zuschneiden** (Crop visible image). Drag the visible image on the right with the left mouse button or use the **Horizontal** and **Vertikal** sliders. Turn on **Wärmebild über Klarbild einblenden** to compare features directly in an overlay. Adjust **Zoom** to match their size. When there is no margin in the direction you move, ThermoSuite zooms in slightly. **Mittig zurücksetzen** resets the crop to the center. **Zuschnitt speichern** saves it with the image. The crop follows the thermal raster's aspect ratio. Features at different distances can still be offset because of parallax. Temperatures always refer to the thermal raster.
 
 ![Thermal and visible reference images of a facade in the crop dialog](screenshots/klarbild-zuschnitt.png)
 

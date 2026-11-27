@@ -34,7 +34,7 @@ Ein erkanntes eingeblendetes InfiRay-Klarbild schaltet zusätzliche Bildmodi fre
 | **Nebeneinander** | Wärmebild links und Klarbild rechts vergleichen |
 | **Überlagert** | Deckkraft des Klarbilds regeln. Anfangs bleibt das Klarbild an der Position der Kameraeinblendung. Nach einem gespeicherten Zuschnitt liegt der gewählte Ausschnitt über dem Wärmebild. |
 
-**Klarbild zuschneiden** öffnet eine Vergleichsansicht. Zoome das Klarbild und verschiebe es horizontal oder vertikal, bis markante Konturen möglichst gut zusammenpassen. Wenn beim Verschieben kein Rand frei ist, zoomt ThermoSuite leicht hinein. **Mittig zurücksetzen** stellt den mittigen Ausschnitt wieder her. **Zuschnitt speichern** speichert die Einstellung beim Bild. Der Ausschnitt hat das Seitenverhältnis des Wärmerasters. Durch Parallaxe können nahe und ferne Strukturen unterschiedlich versetzt bleiben. Temperaturwerte gehören immer zum IR-Raster.
+**Klarbild zuschneiden** öffnet eine Vergleichsansicht. Ziehe das Klarbild rechts mit gedrückter linker Maustaste oder nutze die Regler **Horizontal** und **Vertikal**. Mit **Wärmebild über Klarbild einblenden** lassen sich markante Konturen direkt übereinander vergleichen. Nutze **Zoom**, um die Motivgröße anzupassen. Wenn beim Verschieben kein Rand frei ist, zoomt ThermoSuite leicht hinein. **Mittig zurücksetzen** stellt den mittigen Ausschnitt wieder her. **Zuschnitt speichern** speichert die Einstellung beim Bild. Der Ausschnitt hat das Seitenverhältnis des Wärmerasters. Durch Parallaxe können nahe und ferne Strukturen unterschiedlich versetzt bleiben. Temperaturwerte gehören immer zum IR-Raster.
 
 ![Vergleich von Wärmebild und Klarbild einer Fassade](screenshots/klarbild-zuschnitt.png)
 

@@ -75,15 +75,21 @@ void applyFont(QPainter &painter, qreal size)
     painter.setFont(font);
 }
 
-void drawLabel(QPainter &painter, QRectF bounds, QPointF anchor, const QString &text, qreal size)
+void drawLabel(QPainter &painter, QRectF bounds, QPointF anchor, const QString &title, qreal size,
+               const QString &detail = {})
 {
-    const auto maxWidth = qMax(1.0, bounds.width() * 0.75);
-    const auto metrics = painter.fontMetrics();
-    auto label = metrics.elidedText(text.simplified(), Qt::ElideRight, qRound(maxWidth));
-    if (label.isEmpty())
-        return;
     const qreal pad = size * 0.3;
-    const QSizeF dimensions(metrics.horizontalAdvance(label) + 2 * pad, metrics.height() + 2 * pad);
+    const auto maxWidth = qMax(1, int(std::floor(qMin(bounds.width() * 0.75, bounds.width() - 2 * pad))));
+    const auto metrics = painter.fontMetrics();
+    const auto heading = metrics.elidedText(title.simplified(), Qt::ElideRight, maxWidth);
+    const auto value = metrics.elidedText(detail.simplified(), Qt::ElideRight, maxWidth);
+    if (heading.isEmpty())
+        return;
+    const qreal spacing = value.isEmpty() ? 0 : size * 0.12;
+    const qreal lineHeight = metrics.height();
+    const qreal textHeight = value.isEmpty() ? lineHeight : 2 * lineHeight + spacing;
+    const qreal textWidth = qMax(metrics.horizontalAdvance(heading), metrics.horizontalAdvance(value));
+    const QSizeF dimensions(textWidth + 2 * pad, textHeight + 2 * pad);
     const qreal x = anchor.x() + dimensions.width() > bounds.right() ?
         anchor.x() - dimensions.width() - size : anchor.x();
     const QPointF position(qBound(bounds.left(), x, qMax(bounds.left(), bounds.right() - dimensions.width())),
@@ -92,8 +98,13 @@ void drawLabel(QPainter &painter, QRectF bounds, QPointF anchor, const QString &
     painter.setPen(Qt::NoPen);
     painter.setBrush(QColor(14, 22, 33, 235));
     painter.drawRoundedRect(rectangle, pad, pad);
-    painter.setPen(Qt::white);
-    painter.drawText(rectangle.adjusted(pad, 0, -pad, 0), Qt::AlignVCenter, label);
+    const QRectF firstLine(position + QPointF(pad, pad), QSizeF(textWidth, lineHeight));
+    painter.setPen(value.isEmpty() ? QColor(Qt::white) : QColor("#c7d5e3"));
+    painter.drawText(firstLine, Qt::AlignLeft | Qt::AlignVCenter, heading);
+    if (!value.isEmpty()) {
+        painter.setPen(Qt::white);
+        painter.drawText(firstLine.translated(0, lineHeight + spacing), Qt::AlignLeft | Qt::AlignVCenter, value);
+    }
 }
 
 QImage chart(const QList<QPair<double, double>> &values, bool bars, QString xLabel, QString yLabel)
@@ -287,10 +298,8 @@ void paintMarks(QPainter &painter, QRectF picture, QSize grid, const ImageEdits 
             painter.drawLine(anchor, target);
             anchor = target;
         }
-        const auto summary = markSummary(mark, result);
-        const auto title = summary.isEmpty() ? QString::number(i + 1) :
-            QStringLiteral("%1  %2").arg(i + 1).arg(summary);
-        drawLabel(painter, picture, anchor + QPointF(textSize * 0.4, -textSize * 1.2), title, textSize);
+        drawLabel(painter, picture, anchor + QPointF(textSize * 0.4, -textSize * 1.2),
+                  tr("Nr. %1").arg(i + 1), textSize, markSummary(mark, result));
     }
     painter.restore();
 }

@@ -1,5 +1,6 @@
 #include "image_tab.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -30,6 +31,59 @@ namespace {
 QString tr(const char *text) { return QCoreApplication::translate("ThermoImageTab", text); }
 QString temp(double value) { return tr("%1 °C").arg(QLocale().toString(value, 'f', 2)); }
 enum class ImageMode { Thermal, Original, Reference, Overlay, SideBySide };
+
+class ReferencePreview final : public QLabel {
+public:
+    explicit ReferencePreview(QWidget *parent) : QLabel(parent)
+    {
+        setCursor(Qt::OpenHandCursor);
+    }
+
+    std::function<void(QPointF)> pan;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        const auto size = pixmap().deviceIndependentSize();
+        const auto center = QRectF(contentsRect()).center();
+        if (event->button() != Qt::LeftButton ||
+            !QRectF(center - QPointF(size.width(), size.height()) / 2, size).contains(event->position())) {
+            QLabel::mousePressEvent(event);
+            return;
+        }
+        previous_ = event->position();
+        setCursor(Qt::ClosedHandCursor);
+        event->accept();
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (!previous_ || !pan) {
+            QLabel::mouseMoveEvent(event);
+            return;
+        }
+        const auto delta = event->position() - *previous_;
+        previous_ = event->position();
+        const auto size = pixmap().deviceIndependentSize();
+        if (!size.isEmpty())
+            pan({delta.x() / size.width(), delta.y() / size.height()});
+        event->accept();
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && previous_) {
+            previous_.reset();
+            setCursor(Qt::OpenHandCursor);
+            event->accept();
+        } else {
+            QLabel::mouseReleaseEvent(event);
+        }
+    }
+
+private:
+    std::optional<QPointF> previous_;
+};
 }
 
 class ThermalView final : public QGraphicsView {
@@ -302,24 +356,29 @@ void ImageTab::editReferenceCrop()
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Klarbild am Wärmebild ausrichten"));
     auto *layout = new QVBoxLayout(&dialog);
-    auto *instruction = new QLabel(tr("Verschiebe und zoome das Klarbild, bis markante Punkte in beiden Bildern möglichst an derselben Stelle liegen."), &dialog);
+    auto *instruction = new QLabel(tr("Ziehe das Klarbild rechts mit gedrückter linker Maustaste. Nutze Zoom und Überlagerung, um markante Punkte auszurichten."), &dialog);
     instruction->setWordWrap(true);
     layout->addWidget(instruction);
 
     auto *images = new QHBoxLayout;
     auto *thermal = new QLabel(&dialog);
-    auto *visible = new QLabel(&dialog);
-    for (auto *image : {thermal, visible}) {
+    auto *visible = new ReferencePreview(&dialog);
+    for (auto *image : {thermal, static_cast<QLabel *>(visible)}) {
         image->setAlignment(Qt::AlignCenter);
         images->addWidget(image, 1);
     }
     thermal->setAccessibleName(tr("Wärmebild"));
     visible->setAccessibleName(tr("Zugeschnittenes Klarbild"));
+    visible->setObjectName(QStringLiteral("referenceCropPreview"));
     const auto preview = size.scaled(QSize(270, 320), Qt::KeepAspectRatio);
     const auto range = scale();
-    thermal->setPixmap(QPixmap::fromImage(renderThermal(data.frame, palette(),
-        range.minimum < range.maximum ? range : automaticScale(data.frame)).scaled(preview)));
+    const auto thermalPreview = renderThermal(data.frame, palette(),
+        range.minimum < range.maximum ? range : automaticScale(data.frame)).scaled(preview);
+    thermal->setPixmap(QPixmap::fromImage(thermalPreview));
     layout->addLayout(images);
+    auto *blend = new QCheckBox(tr("Wärmebild über Klarbild einblenden"), &dialog);
+    blend->setObjectName(QStringLiteral("referenceCropBlend"));
+    layout->addWidget(blend);
 
     auto *form = new QFormLayout;
     const auto slider = [&](const QString &title, int min, int max, int value) {
@@ -332,36 +391,60 @@ void ImageTab::editReferenceCrop()
     };
     const auto baseCrop = referenceCropRect(photo.size(), size);
     const auto current = edits.referenceCrop.value_or(baseCrop);
-    const auto percent = [](qreal start, qreal extent) {
-        return extent < 0.99999 ? qRound(100 * start / (1 - extent)) : 50;
+    const auto fraction = [](qreal start, qreal extent, qreal fallback) {
+        return extent < 0.99999 ? qBound(0.0, start / (1 - extent), 1.0) : fallback;
     };
+    QPointF position(fraction(current.x(), current.width(), 0.5), fraction(current.y(), current.height(), 0.5));
     auto *zoom = slider(tr("Zoom"), 100, 350, qRound(100 * baseCrop.width() / current.width()));
-    auto *horizontal = slider(tr("Horizontal"), 0, 100, percent(current.x(), current.width()));
-    auto *vertical = slider(tr("Vertikal"), 0, 100, percent(current.y(), current.height()));
+    auto *horizontal = slider(tr("Horizontal"), 0, 100, qRound(position.x() * 100));
+    auto *vertical = slider(tr("Vertikal"), 0, 100, qRound(position.y() * 100));
     const auto positionHint = tr("Ist in dieser Richtung kein Rand frei, wird beim Verschieben leicht hineingezoomt.");
     horizontal->setToolTip(positionHint);
     vertical->setToolTip(positionHint);
     layout->addLayout(form);
     const auto crop = [&] {
-        return referenceCropRect(photo.size(), size, zoom->value() / 100.0,
-                                 QPointF(horizontal->value() / 100.0, vertical->value() / 100.0));
+        return referenceCropRect(photo.size(), size, zoom->value() / 100.0, position);
     };
     const auto update = [&] {
-        const auto rect = crop();
-        visible->setPixmap(QPixmap::fromImage(cropReferencePhoto(photo, size, rect)
-            .scaled(preview, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        auto rendered = cropReferencePhoto(photo, size, crop()).scaled(preview, Qt::IgnoreAspectRatio,
+                                                                       Qt::SmoothTransformation);
+        if (blend->isChecked()) {
+            QPainter painter(&rendered);
+            painter.setOpacity(0.5);
+            painter.drawImage(QPoint(), thermalPreview);
+        }
+        visible->setPixmap(QPixmap::fromImage(rendered));
     };
     connect(zoom, &QSlider::valueChanged, &dialog, update);
+    connect(blend, &QCheckBox::toggled, &dialog, update);
     for (auto *control : {horizontal, vertical}) {
         connect(control, &QSlider::valueChanged, &dialog, [&, control] {
+            const bool isVertical = control == vertical;
+            (isVertical ? position.ry() : position.rx()) = control->value() / 100.0;
             const auto rect = crop();
-            const auto extent = control == vertical ? rect.height() : rect.width();
+            const auto extent = isVertical ? rect.height() : rect.width();
             if (extent >= 0.99999)
                 zoom->setValue(115);
             else
                 update();
         });
     }
+    visible->pan = [&](QPointF drag) {
+        if (drag.isNull())
+            return;
+        const QSignalBlocker blockX(horizontal), blockY(vertical), blockZoom(zoom);
+        auto rect = crop();
+        if ((drag.x() != 0 && rect.width() >= 0.99999) ||
+            (drag.y() != 0 && rect.height() >= 0.99999)) {
+            zoom->setValue(115);
+            rect = crop();
+        }
+        position.setX(fraction(rect.x() - drag.x() * rect.width(), rect.width(), position.x()));
+        position.setY(fraction(rect.y() - drag.y() * rect.height(), rect.height(), position.y()));
+        horizontal->setValue(qRound(position.x() * 100));
+        vertical->setValue(qRound(position.y() * 100));
+        update();
+    };
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel |
                                          QDialogButtonBox::RestoreDefaults, &dialog);
     buttons->button(QDialogButtonBox::Save)->setText(tr("Zuschnitt speichern"));
@@ -370,6 +453,7 @@ void ImageTab::editReferenceCrop()
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog, [&] {
         const QSignalBlocker blockX(horizontal), blockY(vertical), blockZoom(zoom);
+        position = {0.5, 0.5};
         horizontal->setValue(50);
         vertical->setValue(50);
         zoom->setValue(100);

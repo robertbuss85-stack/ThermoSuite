@@ -27,6 +27,7 @@
 #include <QGraphicsView>
 #include <QImageReader>
 #include <QJsonArray>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
@@ -237,6 +238,7 @@ private slots:
         setView(0);
         QCOMPARE(view->sceneRect(), QRectF(0, 0, 192, 256));
         bool verticalMoved = false;
+        bool dragged = false;
         std::optional<QRectF> savedCrop;
         tab.commit = [&](const ImageEdits &updated) { savedCrop = updated.referenceCrop; };
         QTimer::singleShot(0, &tab, [&] {
@@ -245,7 +247,9 @@ private slots:
                 return;
             const auto sliders = dialog->findChildren<QSlider *>();
             auto *buttons = dialog->findChild<QDialogButtonBox *>();
-            if (sliders.size() != 3 || !buttons) {
+            auto *visible = dialog->findChild<QLabel *>("referenceCropPreview");
+            auto *blend = dialog->findChild<QCheckBox *>("referenceCropBlend");
+            if (sliders.size() != 3 || !buttons || !visible || !blend) {
                 dialog->reject();
                 return;
             }
@@ -257,13 +261,20 @@ private slots:
             verticalMoved = sliders[0]->value() > 100 && sliders[2]->value() == 78;
             buttons->button(QDialogButtonBox::RestoreDefaults)->click();
             verticalMoved = verticalMoved && sliders[0]->value() == 100 && sliders[2]->value() == 50;
-            sliders[2]->setValue(78);
+            blend->setChecked(true);
+            const auto center = visible->rect().center();
+            QTest::mousePress(visible, Qt::LeftButton, Qt::NoModifier, center);
+            QTest::mouseMove(visible, center + QPoint(12, -16));
+            QTest::mouseRelease(visible, Qt::LeftButton, Qt::NoModifier, center + QPoint(12, -16));
+            dragged = sliders[0]->value() == 115 && sliders[1]->value() < 50 && sliders[2]->value() > 50;
             buttons->button(QDialogButtonBox::Save)->click();
         });
         auto *cropButton = tab.findChild<QPushButton *>("cropReference");
         QVERIFY(cropButton);
         cropButton->click();
-        QVERIFY(verticalMoved && savedCrop && savedCrop->y() > 0 && savedCrop->height() < 1);
+        QVERIFY(verticalMoved && dragged && savedCrop);
+        const auto centered = referenceCropRect(inset.size(), capture.frame.size(), 1.15);
+        QVERIFY(savedCrop->x() < centered.x() && savedCrop->y() > centered.y());
     }
 
     void synthetic()
