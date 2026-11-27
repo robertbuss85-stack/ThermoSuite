@@ -12,6 +12,7 @@ class QGraphicsPixmapItem;
 class QGraphicsScene;
 class QGraphicsView;
 class QLabel;
+class QSlider;
 
 namespace thermo {
 class ThermalView;
@@ -50,11 +51,16 @@ private:
     void placeExisting(QPoint position);
     bool multiClick() const;
     void setHint();
+    void editReferenceCrop();
+    QRectF thermalRect() const;
+    bool showsThermal() const;
 
     QGraphicsScene *scene_;
     ThermalView *view_;
     QGraphicsPixmapItem *base_;
+    QGraphicsPixmapItem *referenceItem_;
     QImage original_;
+    ReferencePhoto reference_;
     QDoubleSpinBox *lower_;
     QDoubleSpinBox *upper_;
     QComboBox *mode_;
@@ -62,6 +68,7 @@ private:
     QComboBox *limits_;
     QComboBox *tools_;
     QLabel *hint_;
+    QSlider *opacity_;
     QList<QPoint> drawing_;
     std::optional<QPoint> tip_;
     enum class Placement { Draw, Geometry, Caption };

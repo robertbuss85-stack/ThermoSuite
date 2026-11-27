@@ -219,9 +219,40 @@ void addCover(ReportPages &pages, const ReportData &report)
         pages.text(tr("Berichtsfeld · %1").arg(field.label), field.value);
 }
 
+QImage reportPicture(const ReportImage &image)
+{
+    if (image.presentation.isNull() || image.reference.isNull())
+        return image.presentation;
+
+    const auto &thermal = image.presentation;
+    const auto &reference = image.reference;
+    const int gap = qMax(1, thermal.width() / 25);
+    const int labelHeight = qMax(1, thermal.height() / 23);
+    const auto thumbnail = reference.size().scaled(QSize(qMax(1, thermal.width() * 2 / 5),
+                                                         qMax(1, thermal.height() / 3)),
+                                                    Qt::KeepAspectRatio);
+    const int x = thermal.width() + gap;
+    QImage result(x + thumbnail.width(), thermal.height(), QImage::Format_RGB32);
+    result.fill(Qt::white);
+    QPainter painter(&result);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QPoint(), thermal);
+    painter.drawImage(QRect(QPoint(x, labelHeight), thumbnail), reference);
+    auto font = painter.font();
+    font.setPixelSize(qMax(1, qMin(labelHeight * 3 / 4, thumbnail.width() / 6)));
+    font.setBold(true);
+    painter.setFont(font);
+    painter.setPen(QColor("#1b2935"));
+    painter.drawText(QRect(x, 0, thumbnail.width(), labelHeight),
+                     Qt::AlignLeft | Qt::AlignVCenter, tr("Klarbild"));
+    painter.end();
+    return result;
+}
+
 void addImage(ReportPages &pages, const ReportImage &image, int number)
 {
     const auto title = tr("Bild %1 · %2").arg(number).arg(image.name);
+    const auto artwork = reportPicture(image);
     const auto tables = [&](QTextCursor &cursor) {
         table(cursor, image.measurements, tr("Messung / Markierung"), tr("Ergebnis"));
         table(cursor, image.metadata, tr("Kamera-Metadaten"), tr("Angabe"));
@@ -233,7 +264,7 @@ void addImage(ReportPages &pages, const ReportImage &image, int number)
         if (withCaption && !image.caption.trimmed().isEmpty())
             paragraph(cursor, image.caption, 10, false, 0, 8);
         int index = 0;
-        figure(*doc, cursor, image.presentation, pages.size(fraction), index);
+        figure(*doc, cursor, artwork, pages.size(fraction), index);
         cursor.insertBlock();
         if (withTables)
             tables(cursor);

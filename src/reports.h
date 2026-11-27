@@ -28,6 +28,7 @@ struct ReportImage {
     QList<ReportField> metadata;
     QList<QPair<QString, QImage>> diagrams;
     QString freeText;
+    QImage reference;
 };
 
 struct ReportData {

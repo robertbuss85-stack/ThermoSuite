@@ -4,6 +4,7 @@
 
 #include <QList>
 #include <QPair>
+#include <QRectF>
 
 namespace thermo {
 
@@ -29,6 +30,7 @@ struct TemperatureBand {
 struct ImageEdits {
     QList<Mark> marks;
     std::optional<TemperatureBand> isotherm;
+    std::optional<QRectF> referenceCrop = {};
     bool operator==(const ImageEdits &) const = default;
 };
 

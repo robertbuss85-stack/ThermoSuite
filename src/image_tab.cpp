@@ -1,7 +1,10 @@
 #include "image_tab.h"
 
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -16,6 +19,8 @@
 #include <QPolygonF>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -24,6 +29,7 @@ namespace thermo {
 namespace {
 QString tr(const char *text) { return QCoreApplication::translate("ThermoImageTab", text); }
 QString temp(double value) { return tr("%1 °C").arg(QLocale().toString(value, 'f', 2)); }
+enum class ImageMode { Thermal, Original, Reference, Overlay, SideBySide };
 }
 
 class ThermalView final : public QGraphicsView {
@@ -41,8 +47,12 @@ public:
 protected:
     void drawForeground(QPainter *painter, const QRectF &) override
     {
+        if (!tab_.showsThermal())
+            return;
+        painter->save();
+        painter->setClipRect(tab_.thermalRect());
         const auto zoom = qMax(0.05, qAbs(painter->worldTransform().m11()));
-        paintMarks(*painter, sceneRect(), tab_.data.frame.size(), tab_.edits, tab_.results,
+        paintMarks(*painter, tab_.thermalRect(), tab_.data.frame.size(), tab_.edits, tab_.results,
                    14.0 / zoom, tab_.selected);
         if (!tab_.drawing_.isEmpty()) {
             QPolygonF path;
@@ -64,6 +74,7 @@ protected:
             else
                 painter->drawPolyline(path);
         }
+        painter->restore();
     }
 
     void wheelEvent(QWheelEvent *event) override
@@ -158,6 +169,8 @@ private:
     QPoint pixel(const QMouseEvent *event) const
     {
         const auto mapped = mapToScene(event->position().toPoint());
+        if (!tab_.showsThermal() || !tab_.thermalRect().contains(mapped))
+            return {-1, -1};
         return {int(std::floor(mapped.x())), int(std::floor(mapped.y()))};
     }
 
@@ -169,15 +182,32 @@ private:
 ImageTab::ImageTab(ArchivedImage image, ImageEdits currentEdits, QWidget *parent)
     : QWidget(parent), data(std::move(image)), edits(std::move(currentEdits)),
       results(evaluateMarks(data.frame, edits)), scene_(new QGraphicsScene(this)), view_(new ThermalView(*this)),
-      base_(scene_->addPixmap({})), lower_(new QDoubleSpinBox(this)), upper_(new QDoubleSpinBox(this)),
+      base_(scene_->addPixmap({})), referenceItem_(scene_->addPixmap({})),
+      lower_(new QDoubleSpinBox(this)), upper_(new QDoubleSpinBox(this)),
       mode_(new QComboBox(this)), palettes_(new QComboBox(this)), limits_(new QComboBox(this)),
-      tools_(new QComboBox(this)), hint_(new QLabel(this))
+      tools_(new QComboBox(this)), hint_(new QLabel(this)), opacity_(new QSlider(Qt::Horizontal, this))
 {
     QImageReader reader(data.original, "jpeg");
     original_ = reader.read();
     if (original_.isNull())
         throw Error(tr("Das archivierte JPEG konnte nicht gelesen werden."));
-    mode_->addItems({tr("Radiometrisch"), tr("Original-JPEG")});
+    mode_->setObjectName(QStringLiteral("imageMode"));
+    mode_->addItem(tr("Radiometrisch"), int(ImageMode::Thermal));
+    mode_->addItem(tr("Original-JPEG"), int(ImageMode::Original));
+    reference_ = referencePhoto(data, original_);
+    if (!reference_.image.isNull()) {
+        referenceItem_->setPixmap(QPixmap::fromImage(reference_.image));
+        referenceItem_->setTransformationMode(Qt::SmoothTransformation);
+        referenceItem_->setZValue(1);
+        mode_->addItem(tr("Klarbild"), int(ImageMode::Reference));
+        mode_->addItem(tr("Überlagert"), int(ImageMode::Overlay));
+        mode_->addItem(tr("Nebeneinander"), int(ImageMode::SideBySide));
+    }
+    opacity_->setRange(0, 100);
+    opacity_->setValue(60);
+    opacity_->setMaximumWidth(100);
+    opacity_->setAccessibleName(tr("Deckkraft des Klarbilds"));
+    opacity_->setToolTip(tr("Deckkraft des Klarbilds über dem Wärmebild"));
     for (const auto item : thermo::palettes())
         palettes_->addItem(paletteName(item), int(item));
     palettes_->setObjectName(QStringLiteral("thermalPalettes"));
@@ -216,6 +246,13 @@ ImageTab::ImageTab(ArchivedImage image, ImageEdits currentEdits, QWidget *parent
     auto *toolsRow = new QHBoxLayout;
     toolsRow->addWidget(tools_);
     toolsRow->addWidget(hint_, 1);
+    auto *opacityLabel = new QLabel(tr("Klarbild-Deckkraft"), this);
+    toolsRow->addWidget(opacityLabel);
+    toolsRow->addWidget(opacity_);
+    auto *crop = new QPushButton(tr("Klarbild zuschneiden…"), this);
+    crop->setObjectName(QStringLiteral("cropReference"));
+    crop->setVisible(!reference_.image.isNull());
+    toolsRow->addWidget(crop);
     hint_->setWordWrap(true);
     hint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
@@ -233,14 +270,119 @@ ImageTab::ImageTab(ArchivedImage image, ImageEdits currentEdits, QWidget *parent
     view_->setScene(scene_);
     scene_->setSceneRect(QRectF(QPointF(), QSizeF(size)));
     const auto update = [this] { refreshImage(); };
-    for (auto *combo : {mode_, palettes_, limits_})
+    for (auto *combo : {palettes_, limits_})
         connect(combo, &QComboBox::currentIndexChanged, this, update);
+    connect(mode_, &QComboBox::currentIndexChanged, this, [this, opacityLabel] {
+        cancel();
+        opacityLabel->setVisible(static_cast<ImageMode>(mode_->currentData().toInt()) == ImageMode::Overlay);
+        refreshImage();
+        fitImage();
+    });
+    connect(opacity_, &QSlider::valueChanged, this, [this](int value) { referenceItem_->setOpacity(value / 100.0); });
     for (auto *spin : {lower_, upper_})
         connect(spin, &QDoubleSpinBox::valueChanged, this, update);
     connect(fit, &QPushButton::clicked, this, [this] { fitImage(); });
+    connect(crop, &QPushButton::clicked, this, [this] { editReferenceCrop(); });
     connect(tools_, &QComboBox::currentIndexChanged, this, [this] { cancel(); });
     setHint();
+    opacityLabel->hide();
     refreshImage();
+}
+
+QRectF ImageTab::thermalRect() const { return QRectF(QPointF(), QSizeF(data.frame.size())); }
+bool ImageTab::showsThermal() const
+{
+    return static_cast<ImageMode>(mode_->currentData().toInt()) != ImageMode::Reference;
+}
+
+void ImageTab::editReferenceCrop()
+{
+    const auto &photo = reference_.image;
+    const auto size = data.frame.size();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Klarbild am Wärmebild ausrichten"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *instruction = new QLabel(tr("Verschiebe und zoome das Klarbild, bis markante Punkte in beiden Bildern möglichst an derselben Stelle liegen."), &dialog);
+    instruction->setWordWrap(true);
+    layout->addWidget(instruction);
+
+    auto *images = new QHBoxLayout;
+    auto *thermal = new QLabel(&dialog);
+    auto *visible = new QLabel(&dialog);
+    for (auto *image : {thermal, visible}) {
+        image->setAlignment(Qt::AlignCenter);
+        images->addWidget(image, 1);
+    }
+    thermal->setAccessibleName(tr("Wärmebild"));
+    visible->setAccessibleName(tr("Zugeschnittenes Klarbild"));
+    const auto preview = size.scaled(QSize(270, 320), Qt::KeepAspectRatio);
+    const auto range = scale();
+    thermal->setPixmap(QPixmap::fromImage(renderThermal(data.frame, palette(),
+        range.minimum < range.maximum ? range : automaticScale(data.frame)).scaled(preview)));
+    layout->addLayout(images);
+
+    auto *form = new QFormLayout;
+    const auto slider = [&](const QString &title, int min, int max, int value) {
+        auto *control = new QSlider(Qt::Horizontal, &dialog);
+        control->setRange(min, max);
+        control->setValue(value);
+        control->setAccessibleName(title);
+        form->addRow(title, control);
+        return control;
+    };
+    const auto baseCrop = referenceCropRect(photo.size(), size);
+    const auto current = edits.referenceCrop.value_or(baseCrop);
+    const auto percent = [](qreal start, qreal extent) {
+        return extent < 0.99999 ? qRound(100 * start / (1 - extent)) : 50;
+    };
+    auto *zoom = slider(tr("Zoom"), 100, 350, qRound(100 * baseCrop.width() / current.width()));
+    auto *horizontal = slider(tr("Horizontal"), 0, 100, percent(current.x(), current.width()));
+    auto *vertical = slider(tr("Vertikal"), 0, 100, percent(current.y(), current.height()));
+    const auto positionHint = tr("Ist in dieser Richtung kein Rand frei, wird beim Verschieben leicht hineingezoomt.");
+    horizontal->setToolTip(positionHint);
+    vertical->setToolTip(positionHint);
+    layout->addLayout(form);
+    const auto crop = [&] {
+        return referenceCropRect(photo.size(), size, zoom->value() / 100.0,
+                                 QPointF(horizontal->value() / 100.0, vertical->value() / 100.0));
+    };
+    const auto update = [&] {
+        const auto rect = crop();
+        visible->setPixmap(QPixmap::fromImage(cropReferencePhoto(photo, size, rect)
+            .scaled(preview, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    };
+    connect(zoom, &QSlider::valueChanged, &dialog, update);
+    for (auto *control : {horizontal, vertical}) {
+        connect(control, &QSlider::valueChanged, &dialog, [&, control] {
+            const auto rect = crop();
+            const auto extent = control == vertical ? rect.height() : rect.width();
+            if (extent >= 0.99999)
+                zoom->setValue(115);
+            else
+                update();
+        });
+    }
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel |
+                                         QDialogButtonBox::RestoreDefaults, &dialog);
+    buttons->button(QDialogButtonBox::Save)->setText(tr("Zuschnitt speichern"));
+    buttons->button(QDialogButtonBox::RestoreDefaults)->setText(tr("Mittig zurücksetzen"));
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons->button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked, &dialog, [&] {
+        const QSignalBlocker blockX(horizontal), blockY(vertical), blockZoom(zoom);
+        horizontal->setValue(50);
+        vertical->setValue(50);
+        zoom->setValue(100);
+        update();
+    });
+    layout->addWidget(buttons);
+    update();
+    if (dialog.exec() == QDialog::Accepted && commit) {
+        auto updated = edits;
+        updated.referenceCrop = crop();
+        commit(updated);
+        mode_->setCurrentIndex(mode_->findData(int(ImageMode::SideBySide)));
+    }
 }
 
 void ImageTab::fitImage() { view_->fitInView(scene_->sceneRect(), Qt::KeepAspectRatio); }
@@ -253,7 +395,13 @@ Scale ImageTab::scale() const
 
 void ImageTab::refreshImage()
 {
-    const bool manual = limits_->currentIndex() == 1;
+    const auto mode = static_cast<ImageMode>(mode_->currentData().toInt());
+    const bool thermal = showsThermal();
+    const bool renderPalette = thermal && mode != ImageMode::Original;
+    const bool manual = renderPalette && limits_->currentIndex() == 1;
+    palettes_->setEnabled(renderPalette);
+    limits_->setEnabled(renderPalette);
+    tools_->setEnabled(thermal);
     lower_->setEnabled(manual);
     upper_->setEnabled(manual);
     const auto range = scale();
@@ -261,18 +409,45 @@ void ImageTab::refreshImage()
     const auto message = valid ? QString{} : tr("Die Untergrenze muss kleiner als die Obergrenze sein.");
     lower_->setToolTip(message);
     upper_->setToolTip(message);
-    const auto image = mode_->currentIndex() == 1 ? original_ :
-        renderThermal(data.frame, palette(), valid ? range : automaticScale(data.frame), edits.isotherm);
-    base_->setPixmap(QPixmap::fromImage(image));
-    const auto dimensions = data.frame.size();
-    base_->setTransform(QTransform::fromScale(double(dimensions.width()) / image.width(),
-                                              double(dimensions.height()) / image.height()));
+    const auto dimensions = thermalRect();
+    base_->setVisible(thermal);
+    if (thermal) {
+        const auto image = mode == ImageMode::Original ? original_ :
+            renderThermal(data.frame, palette(), valid ? range : automaticScale(data.frame), edits.isotherm);
+        base_->setPixmap(QPixmap::fromImage(image));
+        base_->setTransform(QTransform::fromScale(dimensions.width() / image.width(),
+                                                  dimensions.height() / image.height()));
+    }
+    const bool overlay = mode == ImageMode::Overlay;
+    const bool side = mode == ImageMode::SideBySide;
+    opacity_->setVisible(overlay);
+    referenceItem_->setVisible(overlay || side || !thermal);
+    auto bounds = dimensions;
+    if (referenceItem_->isVisible()) {
+        const bool originalInset = overlay && !edits.referenceCrop;
+        const auto photo = originalInset ? reference_.image :
+            cropReferencePhoto(reference_.image, data.frame.size(), edits.referenceCrop);
+        referenceItem_->setPixmap(QPixmap::fromImage(photo));
+        const auto &inset = reference_.relativePosition;
+        const auto photoSize = QSizeF(photo.size()).scaled(dimensions.size(), Qt::KeepAspectRatio);
+        const QRectF target = overlay ? (originalInset ?
+            QRectF(inset.x() * dimensions.width(), inset.y() * dimensions.height(),
+                   inset.width() * dimensions.width(), inset.height() * dimensions.height()) : dimensions)
+            : QRectF(QPointF(side ? dimensions.right() + 12 : 0, (dimensions.height() - photoSize.height()) / 2),
+                     photoSize);
+        referenceItem_->setTransform(QTransform::fromScale(target.width() / photo.width(),
+                                                           target.height() / photo.height()));
+        referenceItem_->setPos(target.topLeft());
+        referenceItem_->setOpacity(overlay ? opacity_->value() / 100.0 : 1.0);
+        bounds = thermal ? dimensions.united(target) : target;
+    }
+    scene_->setSceneRect(bounds);
     view_->viewport()->update();
 }
 
 void ImageTab::setEdits(ImageEdits updated)
 {
-    const bool refresh = edits.isotherm != updated.isotherm;
+    const bool refresh = edits.isotherm != updated.isotherm || edits.referenceCrop != updated.referenceCrop;
     edits = std::move(updated);
     results = evaluateMarks(data.frame, edits);
     if (selected >= edits.marks.size())
@@ -314,7 +489,9 @@ void ImageTab::beginMove(bool labelOnly)
 
 void ImageTab::setHint()
 {
-    if (placement_ == Placement::Caption) {
+    if (!showsThermal()) {
+        hint_->setText(tr("Klarbild · Temperaturwerte im Wärmebild messen."));
+    } else if (placement_ == Placement::Caption) {
         hint_->setText(tr("Neue Position der Beschriftung anklicken. Esc bricht ab."));
     } else if (placement_ == Placement::Geometry) {
         hint_->setText(tr("Neuen Startpunkt anklicken. Esc bricht ab."));

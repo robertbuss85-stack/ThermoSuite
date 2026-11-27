@@ -67,7 +67,7 @@ QPalette darkPalette()
 
 MainWindow::MainWindow(QString root, QWidget *parent)
     : QMainWindow(parent), archive_(std::move(root)), tabs_(new QTabWidget(this)),
-      tree_(new QTreeWidget(this)), metadata_(new QPlainTextEdit(this)),
+      tree_(new QTreeWidget(this)), archiveSearch_(new QLineEdit(this)), metadata_(new QPlainTextEdit(this)),
       points_(new QListWidget(this)), cursor_(new QLabel(this)), viewMenu_(nullptr)
 {
     setWindowTitle(QStringLiteral("ThermoSuite"));
@@ -152,7 +152,29 @@ MainWindow::MainWindow(QString root, QWidget *parent)
     tree_->setHeaderHidden(true);
     tree_->setIconSize(QSize(52, 52));
     tree_->setMinimumWidth(245);
-    dock(tr("Projektarchiv"), QStringLiteral("archiveDock"), tree_, Qt::LeftDockWidgetArea);
+    auto *archivePanel = new QWidget(this);
+    auto *archiveLayout = new QVBoxLayout(archivePanel);
+    archiveLayout->setContentsMargins(4, 4, 4, 4);
+    archiveSearch_->setPlaceholderText(tr("Projekt oder Bild suchen"));
+    archiveSearch_->setAccessibleName(tr("Projektarchiv durchsuchen"));
+    archiveSearch_->setObjectName(QStringLiteral("archiveSearch"));
+    archiveSearch_->setClearButtonEnabled(true);
+    archiveLayout->addWidget(archiveSearch_);
+    archiveLayout->addWidget(tree_);
+    auto *archiveDock = dock(tr("Projektarchiv"), QStringLiteral("archiveDock"), archivePanel, Qt::LeftDockWidgetArea);
+    auto *search = viewMenu_->addAction(tr("Projektarchiv durchsuchen"), this, [this, archiveDock] {
+        archiveDock->show();
+        archiveSearch_->setFocus(Qt::ShortcutFocusReason);
+        archiveSearch_->selectAll();
+    });
+    search->setShortcut(QKeySequence::Find);
+    connect(archiveSearch_, &QLineEdit::textChanged, this, &MainWindow::filterArchive);
+    for (const int direction : {-1, 1}) {
+        auto *browse = viewMenu_->addAction(direction < 0 ? tr("Vorheriges Archivbild") : tr("Nächstes Archivbild"),
+                                           this, [this, direction] { browseArchive(direction); });
+        browse->setObjectName(direction < 0 ? QStringLiteral("archivePrevious") : QStringLiteral("archiveNext"));
+        browse->setShortcut(QKeySequence(QKeyCombination(Qt::AltModifier, direction < 0 ? Qt::Key_Left : Qt::Key_Right)));
+    }
     connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem *item) {
         const auto id = item->data(0, Qt::UserRole + 1).toLongLong();
         if (id)
@@ -269,6 +291,51 @@ void MainWindow::refreshArchive(qint64 project)
     tree_->expandAll();
     if (!tree_->currentItem())
         tree_->setCurrentItem(tree_->topLevelItem(0));
+    filterArchive();
+}
+
+void MainWindow::filterArchive()
+{
+    const auto query = archiveSearch_->text().trimmed();
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+        auto *folder = tree_->topLevelItem(i);
+        const bool projectMatches = folder->text(0).contains(query, Qt::CaseInsensitive) ||
+                                    folder->toolTip(0).contains(query, Qt::CaseInsensitive);
+        bool visible = projectMatches;
+        for (int j = 0; j < folder->childCount(); ++j) {
+            auto *image = folder->child(j);
+            const bool matches = projectMatches || image->text(0).contains(query, Qt::CaseInsensitive);
+            image->setHidden(!matches);
+            visible |= matches;
+        }
+        folder->setHidden(!visible);
+        if (!query.isEmpty() && visible)
+            folder->setExpanded(true);
+    }
+}
+
+void MainWindow::browseArchive(int direction)
+{
+    const auto *tab = activeImage();
+    const auto *selection = tree_->currentItem();
+    const auto project = tab ? tab->data.entry.project : selectedProject();
+    const auto current = tab ? tab->data.entry.id : selection ? selection->data(0, Qt::UserRole + 1).toLongLong() : 0;
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+        const auto *folder = tree_->topLevelItem(i);
+        if (folder->isHidden() || folder->data(0, Qt::UserRole).toLongLong() != project)
+            continue;
+        QList<qint64> images;
+        for (int j = 0; j < folder->childCount(); ++j) {
+            const auto *image = folder->child(j);
+            if (!image->isHidden())
+                images.append(image->data(0, Qt::UserRole + 1).toLongLong());
+        }
+        const auto index = images.indexOf(current);
+        const auto target = index < 0 ? (direction < 0 ? images.size() - 1 : 0) : index + direction;
+        if (target >= 0 && target < images.size())
+            openImage(images.at(target));
+        return;
+    }
 }
 
 void MainWindow::refreshDetails()

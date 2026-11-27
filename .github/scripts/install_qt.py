@@ -1,4 +1,4 @@
-"""Install the Qt Base binary package used by official Qt 6.11.2 SDKs in CI."""
+"""Install the Qt 6.11.2 SDK components needed to build and package ThermoSuite."""
 import hashlib
 import os
 from pathlib import Path
@@ -40,8 +40,10 @@ def main():
         metadata = next(p for p in ET.parse(index).findall("PackageUpdate")
                         if p.findtext("Name") == package)
         archives = metadata.findtext("DownloadableArchives").split(",")
+        features = ("qtbase-", "icu-", "qttranslations-")
+        if sys.platform == "win32":
+            features += ("qttools-",)  # windeployqt uses lconvert for Qt translations.
         for name in (name.strip() for name in archives):
-            features = ("qtbase-", "icu-", "qttranslations-")
             if not name.startswith(features):
                 continue
             versioned = metadata.findtext("Version") + name
@@ -60,11 +62,19 @@ def main():
     if len(matches) != 1:
         raise RuntimeError("Expected exactly one Qt CMake configuration")
     prefix = matches[0].parents[3]
+    if sys.platform == "linux":
+        # The standalone ICU archive has no Qt SDK path prefix.
+        for library in target.glob("libicu*.so*"):
+            library.rename(prefix / "lib" / library.name)
     configuration = prefix / "bin" / "qt.conf"
     if not configuration.exists():
         configuration.write_text("[Paths]\nPrefix=..\n", encoding="ascii")
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as environment:
         print(f"THERMOSUITE_QT={prefix}", file=environment)
+        if sys.platform == "linux":
+            lib = prefix / "lib"
+            print(f"LD_LIBRARY_PATH={lib}", file=environment)
+            print(f"LDFLAGS=-Wl,-rpath-link,{lib}", file=environment)
     with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
         print(prefix / "bin", file=paths)
 

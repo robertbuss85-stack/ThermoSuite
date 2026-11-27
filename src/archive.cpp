@@ -234,6 +234,43 @@ ArchivedImage Archive::loadImage(qint64 image) const
             QJsonDocument::fromJson(query.value(5).toByteArray()).object()};
 }
 
+ReferencePhoto referencePhoto(const ArchivedImage &capture, const QImage &jpeg)
+{
+    const auto decoder = capture.metadata.value(QStringLiteral("ThermoSuite")).toObject();
+    if (decoder.value(QStringLiteral("Decoder")).toString() != QStringLiteral("InfiRay IJPEG") ||
+        decoder.value(QStringLiteral("IJPEGVersion")).toString() != QStringLiteral("0.2.2.0") ||
+        capture.frame.size() != QSize(192, 256))
+        return {};
+
+    const auto original = jpeg.isNull() ? QImageReader(capture.original, "jpeg").read() : jpeg;
+    if (original.size() != QSize(1336, 1782))
+        return {};
+
+    // Verify both edges of the upper-left inset used by this camera app layout.
+    const auto contrast = [&](int x1, int y1, int x2, int y2) {
+        const auto a = original.pixelColor(x1, y1);
+        const auto b = original.pixelColor(x2, y2);
+        return qAbs(a.red() - b.red()) + qAbs(a.green() - b.green()) + qAbs(a.blue() - b.blue());
+    };
+    const auto edge = [&contrast](bool vertical, int at, int end) {
+        int strong = 0;
+        int count = 0;
+        for (int i = 16; i < end; i += 4) {
+            const int jump = vertical ? contrast(at - 1, i, at, i) : contrast(i, at - 1, i, at);
+            const int outside = vertical ? contrast(at + 6, i, at + 7, i)
+                                         : contrast(i, at + 6, i, at + 7);
+            strong += jump >= 45 && jump > 2 * outside;
+            ++count;
+        }
+        return strong * 5 >= count * 4;
+    };
+    constexpr int width = 420, height = 499;
+    if (!edge(true, width, height - 19) || !edge(false, height, width - 20))
+        return {};
+    return {original.copy(0, 0, width, height),
+            {0, 0, qreal(width) / original.width(), qreal(height) / original.height()}};
+}
+
 ImageEdits Archive::imageEdits(qint64 image) const
 {
     auto row = sql(database_, QStringLiteral("SELECT o.matrix,e.value FROM images i JOIN objects o USING(hash)"

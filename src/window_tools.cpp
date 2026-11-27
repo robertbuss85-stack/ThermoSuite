@@ -238,7 +238,8 @@ ReportImage MainWindow::reportImage(const ArchivedImage &image, const ImageEdits
                                    const QStringList &metadata, bool diagrams) const
 {
     ReportImage report{image.entry.name, caption,
-        renderPresentation(image.frame, palette, scale, edits), {}, {}, {}, {}};
+        renderPresentation(image.frame, palette, scale, edits), {}, {}, {}, {},
+        cropReferencePhoto(referencePhoto(image).image, image.frame.size(), edits.referenceCrop)};
     const auto stats = image.frame.statistics();
     const auto results = evaluateMarks(image.frame, edits);
     report.measurements.append({tr("Bildstatistik"),

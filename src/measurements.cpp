@@ -276,6 +276,10 @@ QByteArray encodeEdits(const ImageEdits &edits)
     QJsonObject object{{"version", 1}, {"marks", marks}};
     if (edits.isotherm)
         object.insert("isotherm", QJsonArray{edits.isotherm->minimum, edits.isotherm->maximum});
+    if (edits.referenceCrop) {
+        const auto &crop = *edits.referenceCrop;
+        object.insert("referenceCrop", QJsonArray{crop.x(), crop.y(), crop.width(), crop.height()});
+    }
     return QJsonDocument(object).toJson(QJsonDocument::Compact);
 }
 
@@ -314,6 +318,16 @@ ImageEdits decodeEdits(QByteArrayView data, const Frame &frame)
             range[0].toDouble() > range[1].toDouble())
             throw Error(failure);
         result.isotherm = TemperatureBand{range[0].toDouble(), range[1].toDouble()};
+    }
+    if (object.contains("referenceCrop")) {
+        const auto value = object.value("referenceCrop").toArray();
+        if (value.size() != 4 || !value[0].isDouble() || !value[1].isDouble() ||
+            !value[2].isDouble() || !value[3].isDouble())
+            throw Error(failure);
+        const QRectF crop(value[0].toDouble(), value[1].toDouble(), value[2].toDouble(), value[3].toDouble());
+        if (crop.isEmpty() || !QRectF(0, 0, 1, 1).contains(crop))
+            throw Error(failure);
+        result.referenceCrop = crop;
     }
     return result;
 }

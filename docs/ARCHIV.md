@@ -14,7 +14,8 @@ in das neue Format übernommen.
 - `points` ist die bisherige Messpunkttabelle für die Migration.
 - `image_edits` enthält pro Projektbild eine versionierte JSON-Struktur
   mit geordneten Markierungen, ganzzahligen Sensorkoordinaten, optionaler
-  Beschriftungsposition, Notiztext und Isothermenbereich. Der Wert ersetzt
+  Beschriftungsposition, Notiztext, Isothermenbereich und optionalem
+  Klarbildzuschnitt. Der Wert ersetzt
   nach dem ersten Speichern die bisherige Messpunktliste des Bildes.
 - `assessment_drafts` enthält je Archivbild die Angaben zur Aufnahme und
   den vom Bediener gespeicherten Befund- und Empfehlungsentwurf.

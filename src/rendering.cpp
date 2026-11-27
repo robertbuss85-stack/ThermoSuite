@@ -11,6 +11,31 @@
 #include <cmath>
 
 namespace thermo {
+QRectF referenceCropRect(QSize photo, QSize thermal, qreal zoom, QPointF position)
+{
+    if (photo.isEmpty() || thermal.isEmpty())
+        return {};
+    const auto fitted = QSizeF(thermal).scaled(QSizeF(photo), Qt::KeepAspectRatio) / zoom;
+    const QSizeF size(fitted.width() / photo.width(), fitted.height() / photo.height());
+    return {QPointF((1 - size.width()) * position.x(), (1 - size.height()) * position.y()), size};
+}
+
+QImage cropReferencePhoto(const QImage &photo, QSize thermal, const std::optional<QRectF> &crop)
+{
+    if (photo.isNull() || thermal.isEmpty())
+        return {};
+    const auto rect = crop.value_or(referenceCropRect(photo.size(), thermal));
+    const QRectF pixels(rect.x() * photo.width(), rect.y() * photo.height(),
+                        rect.width() * photo.width(), rect.height() * photo.height());
+    const auto size = QSizeF(thermal).scaled(pixels.size(), Qt::KeepAspectRatio).toSize().expandedTo(QSize(1, 1));
+    QImage output(size, QImage::Format_RGB32);
+    output.fill(Qt::black);
+    QPainter painter(&output);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(QPointF(), QSizeF(size)), photo, pixels);
+    return output;
+}
+
 namespace {
 QString tr(const char *text) { return QCoreApplication::translate("ThermoRendering", text); }
 

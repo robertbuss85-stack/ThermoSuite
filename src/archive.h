@@ -1,6 +1,7 @@
 #pragma once
 #include "decoder.h"
 #include "measurements.h"
+#include <QImage>
 #include <QSqlDatabase>
 #include <QVector>
 
@@ -26,6 +27,13 @@ struct ArchivedImage {
     Frame frame;
     QJsonObject metadata;
 };
+
+struct ReferencePhoto {
+    QImage image;
+    QRectF relativePosition;
+};
+
+ReferencePhoto referencePhoto(const ArchivedImage &capture, const QImage &jpeg = {});
 
 struct SavedReport {
     qint64 id;

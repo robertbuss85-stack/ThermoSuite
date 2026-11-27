@@ -21,6 +21,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -272,6 +273,26 @@ std::optional<ReportSelection> chooseReport(const Archive &archive, const QList<
 
     auto *figures = new QWidget(tabs);
     auto *figureLayout = new QVBoxLayout(figures);
+    auto *figureSearch = new QLineEdit(figures);
+    figureSearch->setPlaceholderText(tr("Bildname filtern"));
+    figureSearch->setAccessibleName(tr("Berichtsbilder filtern"));
+    figureSearch->setObjectName(QStringLiteral("reportImageSearch"));
+    figureSearch->setClearButtonEnabled(true);
+    figureLayout->addWidget(figureSearch);
+    auto *batch = new QHBoxLayout;
+    auto *selectVisible = new QPushButton(tr("Sichtbare auswählen"), figures);
+    auto *clearVisible = new QPushButton(tr("Sichtbare abwählen"), figures);
+    selectVisible->setAutoDefault(false);
+    clearVisible->setAutoDefault(false);
+    auto *selectionCount = new QLabel(figures);
+    selectVisible->setObjectName(QStringLiteral("reportSelectVisible"));
+    clearVisible->setObjectName(QStringLiteral("reportClearVisible"));
+    selectionCount->setObjectName(QStringLiteral("reportSelectionCount"));
+    batch->addWidget(selectVisible);
+    batch->addWidget(clearVisible);
+    batch->addStretch();
+    batch->addWidget(selectionCount);
+    figureLayout->addLayout(batch);
     auto *scroll = new QScrollArea(figures);
     scroll->setWidgetResizable(true);
     auto *imageList = new QWidget(scroll);
@@ -280,6 +301,8 @@ std::optional<ReportSelection> chooseReport(const Archive &archive, const QList<
     figureLayout->addWidget(scroll, 1);
     struct PictureInput {
         qint64 id;
+        QString name;
+        QWidget *row;
         QCheckBox *include;
         QLineEdit *caption;
         QPlainTextEdit *note;
@@ -316,8 +339,44 @@ std::optional<ReportSelection> chooseReport(const Archive &archive, const QList<
         imageFields->addWidget(note);
         line->addLayout(imageFields, 1);
         rows->addWidget(row);
-        pictures.append(PictureInput{image.id, check, caption, note});
+        pictures.append(PictureInput{image.id, image.name, row, check, caption, note});
     }
+    const auto updateSelection = [&] {
+        qsizetype selected = 0;
+        bool visibleSelected = false;
+        bool visibleUnselected = false;
+        for (const auto &picture : pictures) {
+            const bool included = picture.include->isChecked();
+            selected += included;
+            if (!picture.row->isHidden()) {
+                visibleSelected |= included;
+                visibleUnselected |= !included;
+            }
+        }
+        selectionCount->setText(tr("%1 von %2 ausgewählt").arg(selected).arg(pictures.size()));
+        selectVisible->setEnabled(visibleUnselected);
+        clearVisible->setEnabled(visibleSelected);
+    };
+    const auto setVisibleSelection = [&](bool checked) {
+        for (const auto &picture : pictures) {
+            if (!picture.row->isHidden()) {
+                const QSignalBlocker block(picture.include);
+                picture.include->setChecked(checked);
+            }
+        }
+        updateSelection();
+    };
+    QObject::connect(figureSearch, &QLineEdit::textChanged, &dialog, [&] {
+        const auto query = figureSearch->text().trimmed();
+        for (const auto &picture : pictures)
+            picture.row->setHidden(!picture.name.contains(query, Qt::CaseInsensitive));
+        updateSelection();
+    });
+    QObject::connect(selectVisible, &QPushButton::clicked, &dialog, [&] { setVisibleSelection(true); });
+    QObject::connect(clearVisible, &QPushButton::clicked, &dialog, [&] { setVisibleSelection(false); });
+    for (const auto &picture : pictures)
+        QObject::connect(picture.include, &QCheckBox::toggled, &dialog, updateSelection);
+    updateSelection();
     rows->addStretch();
     auto *diagrams = new QCheckBox(tr("Linienprofile und Temperaturhistogramme auf ergänzenden Seiten"), figures);
     figureLayout->addWidget(diagrams);

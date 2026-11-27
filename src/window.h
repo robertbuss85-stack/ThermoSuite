@@ -7,6 +7,7 @@ class QDockWidget;
 class QDragEnterEvent;
 class QDropEvent;
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QTabWidget;
@@ -32,6 +33,8 @@ private:
     ImageTab *activeImage() const;
     qint64 selectedProject() const;
     void refreshArchive(qint64 project);
+    void filterArchive();
+    void browseArchive(int direction);
     void refreshDetails();
     void openImage(qint64 id);
     void applyEdit(ImageTab *tab, const ImageEdits &updated);
@@ -54,6 +57,7 @@ private:
     Archive archive_;
     QTabWidget *tabs_;
     QTreeWidget *tree_;
+    QLineEdit *archiveSearch_;
     QPlainTextEdit *metadata_;
     QListWidget *points_;
     QLabel *cursor_;

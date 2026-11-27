@@ -2,12 +2,17 @@
 #include "assessment.h"
 #include "openai_assessment.h"
 #include "assessment_credentials.h"
+#include "image_tab.h"
 #include "metadata.h"
+#include "report_dialogs.h"
 #include "reports.h"
 #include "window.h"
 
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QMenu>
 #include <QMenuBar>
@@ -18,14 +23,20 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFileInfo>
+#include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QImageReader>
 #include <QJsonArray>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
+#include <QPushButton>
+#include <QSlider>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QTreeWidget>
 #include <QUrl>
 #include <QtEndian>
 
@@ -87,6 +98,174 @@ QString reference()
 class ThermoTests final : public QObject {
     Q_OBJECT
 private slots:
+    void reportSelectionFiltering()
+    {
+        QTemporaryDir files;
+        QVERIFY(files.isValid());
+        Archive archive(files.path());
+        QWidget parent;
+        bool correct = false;
+        QTimer::singleShot(0, &parent, [&] {
+            auto *dialog = parent.findChild<QDialog *>();
+            if (!dialog)
+                return;
+            auto *tabs = dialog->findChild<QTabWidget *>();
+            auto *search = dialog->findChild<QLineEdit *>("reportImageSearch");
+            auto *select = dialog->findChild<QPushButton *>("reportSelectVisible");
+            auto *clear = dialog->findChild<QPushButton *>("reportClearVisible");
+            const auto boxes = dialog->findChildren<QCheckBox *>("reportImageCheck");
+            if (!tabs || !search || !select || !clear || boxes.size() != 3) {
+                dialog->reject();
+                return;
+            }
+            tabs->setCurrentIndex(1);
+            search->setText(QStringLiteral("DACH"));
+            select->click();
+            const bool keptFassade = boxes[0]->isChecked() && boxes[1]->isChecked() && boxes[2]->isChecked();
+            search->setText(QStringLiteral("innen"));
+            clear->click();
+            correct = keptFassade && boxes[0]->isChecked() && !boxes[1]->isChecked() && boxes[2]->isChecked();
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        });
+        const auto selected = chooseReport(archive, {{11, "Fassade.jpg", {}}, {15, "Dach innen.jpg", {}},
+                                                       {17, "Dach außen.jpg", {}}},
+                                           11, archive.projects().first(), &parent);
+        QVERIFY(correct && selected);
+        QCOMPARE(selected->images.size(), 2);
+        QCOMPARE(selected->images[0].id, 11);
+        QCOMPARE(selected->images[1].id, 17);
+        QCOMPARE(selected->coverId, 11);
+    }
+
+    void archiveNavigation()
+    {
+        const QDir source(qEnvironmentVariable("THERMOSUITE_FIXTURES_DIR"));
+        const auto names = source.entryList({QStringLiteral("Xinf_*.jpg")}, QDir::Files);
+        QVERIFY(names.size() >= 3);
+        QTemporaryDir files;
+        QVERIFY(files.isValid());
+        MainWindow window(files.path());
+        window.show();
+        window.importPaths({source.filePath(names[0]), source.filePath(names[1]), source.filePath(names[2])});
+        auto *search = window.findChild<QLineEdit *>("archiveSearch");
+        auto *next = window.findChild<QAction *>("archiveNext");
+        auto *previous = window.findChild<QAction *>("archivePrevious");
+        auto *tabs = window.findChild<QTabWidget *>("imageTabs");
+        auto *tree = window.findChild<QTreeWidget *>("archiveTree");
+        QVERIFY(search && next && previous && tabs && tree);
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), names[0]);
+        next->trigger();
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), names[1]);
+        search->setText(names[2].toUpper());
+        const auto *folder = tree->topLevelItem(0);
+        QVERIFY(folder->child(0)->isHidden() && folder->child(1)->isHidden());
+        QVERIFY(!folder->child(2)->isHidden());
+        next->trigger();
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), names[2]);
+        search->clear();
+        previous->trigger();
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), names[1]);
+    }
+
+    void referencePhotoViews()
+    {
+        QTemporaryDir files;
+        QVERIFY(files.isValid());
+        QImage original(1336, 1782, QImage::Format_RGB32);
+        original.fill(QColor("#102040"));
+        const QRect inset(0, 0, 420, 499);
+        {
+            QPainter painter(&original);
+            painter.fillRect(inset, QColor("#f5c470"));
+        }
+        const auto originalPath = files.filePath("inset.jpg");
+        QVERIFY(original.save(originalPath, "JPEG", 95));
+        const QJsonObject decoder{{"Decoder", "InfiRay IJPEG"}, {"IJPEGVersion", "0.2.2.0"}};
+        const ArchivedImage capture{{}, originalPath,
+            Frame(QSize(192, 256), std::vector<quint16>(192 * 256, 19000)), {{"ThermoSuite", decoder}}};
+        QCOMPARE(referencePhoto(capture).image.size(), inset.size());
+        const auto crop = referenceCropRect(inset.size(), capture.frame.size(), 1.35, {0.51, 0.23});
+        QVERIFY(crop.width() < 0.7 && crop.height() < 0.8);
+        QVERIFY(QRectF(0, 0, 1, 1).contains(crop));
+        const auto cropped = cropReferencePhoto(referencePhoto(capture).image, capture.frame.size(), crop);
+        QVERIFY(qAbs(qreal(cropped.width()) / cropped.height() - 0.75) < 0.004);
+        ImageEdits croppedEdits;
+        croppedEdits.referenceCrop = crop;
+        QCOMPARE(decodeEdits(encodeEdits(croppedEdits), capture.frame), croppedEdits);
+        QVERIFY(referencePhoto(capture, QImage(30, 40, QImage::Format_RGB32)).image.isNull());
+        {
+            QPainter painter(&original);
+            painter.fillRect(QRect(0, 499, 420, 500), QColor("#f5c470"));
+        }
+        QVERIFY(referencePhoto(capture, original).image.isNull());
+
+        ImageTab tab(capture, {}, nullptr);
+        tab.resize(950, 700);
+        tab.show();
+        auto *mode = tab.findChild<QComboBox *>("imageMode");
+        auto *view = tab.findChild<QGraphicsView *>("thermalView");
+        auto *opacity = tab.findChild<QSlider *>();
+        QVERIFY(mode && view && opacity);
+        QCOMPARE(mode->count(), 5);
+        const auto setView = [&](int index) {
+            mode->setCurrentIndex(index);
+            QApplication::processEvents();
+        };
+        tab.fitImage();
+        int marks = 0;
+        tab.commit = [&](const ImageEdits &edits) { marks = int(edits.marks.size()); };
+        const auto click = [view](QPointF position) {
+            QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->mapFromScene(position));
+        };
+        setView(2);
+        QVERIFY(!tab.findChild<QComboBox *>("markTools")->isEnabled());
+        click({45, 50});
+        QCOMPARE(marks, 0);
+        setView(3);
+        QVERIFY(opacity->isVisible());
+        QCOMPARE(view->sceneRect(), QRectF(0, 0, 192, 256));
+        click({45, 50});
+        QCOMPARE(marks, 1);
+        setView(4);
+        QVERIFY(!opacity->isVisible());
+        QVERIFY(view->sceneRect().width() > 380);
+        marks = 0;
+        click({240, 100});
+        QCOMPARE(marks, 0);
+        click({45, 50});
+        QCOMPARE(marks, 1);
+        setView(0);
+        QCOMPARE(view->sceneRect(), QRectF(0, 0, 192, 256));
+        bool verticalMoved = false;
+        std::optional<QRectF> savedCrop;
+        tab.commit = [&](const ImageEdits &updated) { savedCrop = updated.referenceCrop; };
+        QTimer::singleShot(0, &tab, [&] {
+            auto *dialog = tab.findChild<QDialog *>();
+            if (!dialog)
+                return;
+            const auto sliders = dialog->findChildren<QSlider *>();
+            auto *buttons = dialog->findChild<QDialogButtonBox *>();
+            if (sliders.size() != 3 || !buttons) {
+                dialog->reject();
+                return;
+            }
+            if (sliders[0]->value() != 100 || !sliders[2]->isEnabled()) {
+                dialog->reject();
+                return;
+            }
+            sliders[2]->setValue(78);
+            verticalMoved = sliders[0]->value() > 100 && sliders[2]->value() == 78;
+            buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+            verticalMoved = verticalMoved && sliders[0]->value() == 100 && sliders[2]->value() == 50;
+            sliders[2]->setValue(78);
+            buttons->button(QDialogButtonBox::Save)->click();
+        });
+        auto *cropButton = tab.findChild<QPushButton *>("cropReference");
+        QVERIFY(cropButton);
+        cropButton->click();
+        QVERIFY(verticalMoved && savedCrop && savedCrop->y() > 0 && savedCrop->height() < 1);
+    }
+
     void synthetic()
     {
         const auto result = decodeImage(syntheticJpeg());
@@ -343,7 +522,7 @@ private slots:
                     thermal, {{QStringLiteral("Linienprofil"), markSummary(edits.marks.first(), results.first())}},
                     {{QStringLiteral("Kamera"), QStringLiteral("InfiRay P2 Pro")}},
                     {{QStringLiteral("Linienprofil"), renderProfile(results.first())}},
-                    QStringLiteral("Der Bildkommentar bleibt mit dem Wärmebild auf einer Seite.")};
+                    QStringLiteral("Der Bildkommentar bleibt mit dem Wärmebild auf einer Seite."), {}};
                 auto nextFigure = figure;
                 nextFigure.name = QStringLiteral("Zweite Aufnahme");
                 nextFigure.diagrams.clear();

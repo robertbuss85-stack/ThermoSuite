@@ -31,6 +31,15 @@ Uhrzeigersinn. Bei Originalkoordinate (x, y) wird daraus
 den Nullcode für eine ungedrehte Matrix. Dafür liegt noch kein Kameraoriginal
 vor. Andere Codes und Spiegelung werden abgelehnt.
 
+Beim geprüften Hochformat mit eingeblendetem Klarbild enthält der sichtbare
+APP3-Block nur Nullbytes. Der Klarbildausschnitt wird aus dem gerenderten JPEG
+über zwei Kontrastkanten bei 420 × 499 Pixeln links oben in der 1336 × 1782
+Pixel großen Ansicht erkannt. Das Temperaturraster bleibt vollständig.
+Die Überlagerung verwendet zunächst die Position der Einblendung im
+Original-JPEG. Ein manuell am IR-Bild ausgerichteter Zuschnitt kann
+danach das IR-Bild überdecken. Motive in verschiedenen Tiefen können
+durch den unterschiedlichen Aufnahmestandpunkt versetzt bleiben.
+
 Die Referenzaufnahme enthält 49.152 Werte. Die Dekodierung ergibt
 19,10 °C Minimum, 56,85 °C Maximum und 27,723027 °C Mittelwert. Grundlage sind
 die in der Datei abgelegten Rohwerte und die angegebene Formel. Diese

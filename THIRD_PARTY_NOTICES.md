@@ -1,4 +1,9 @@
-# Fremdkomponenten in ThermoSuite 0.3.0
+# Fremdkomponenten in ThermoSuite 0.4.0
+
+Der ThermoSuite-eigene Programmcode steht unter GPL-3.0-only. Der
+zugehörige Quellcode und die Build-Skripte dieser Version sind unter dem
+[Tag v0.4.0](https://github.com/robertbuss85-stack/ThermoSuite/tree/v0.4.0)
+verfügbar. Der vollständige Lizenztext liegt in `LICENSE`.
 
 ## Laufzeit
 
@@ -17,11 +22,14 @@ Das [Qt-SBOM](https://doc.qt.io/qt-6.11/sbom.html) beschreibt die Qt-internen
 Drittkomponenten und deren Lizenzen. Im Windows-Paket liegt die zugehörige
 SPDX-Datei im Ordner licenses.
 
-Die lokale portable Windows-Ausgabe kann ExifTool 13.64 einschließlich des
-zugehörigen Strawberry-Perl-Laufzeitpakets enthalten. Der Windows-Port stammt
+Die portable Windows-Ausgabe enthält ExifTool 13.64 einschließlich des
+zugehörigen Strawberry-Perl-Laufzeitpakets 5.32.1.1. Der Windows-Port stammt
 von [Oliver Betz](https://oliverbetz.de/pages/Artikel/ExifTool-for-Windows).
-Die Laufzeitlizenzen liegen in bin/exiftool_files. Den korrespondierenden
-ExifTool-Quellstand enthält das [Release 13.64](https://github.com/exiftool/exiftool/tree/13.64).
+Die Laufzeitlizenzen liegen in `bin/exiftool_files`. Die Quellstände und
+Build-Informationen sind bei [ExifTool 13.64](https://github.com/exiftool/exiftool/tree/13.64),
+[Perl 5.32.1](https://github.com/Perl/perl5/tree/v5.32.1) und
+[Strawberry Perl 5.32.1.1](https://strawberryperl.com/release-notes/5.32.1.1-64bit.html)
+verfügbar.
 Die von Microsoft bereitgestellten Visual C++ 2022 Redistributable DLLs
 stellen die Windows-C++-Laufzeit für MSVC v143 bereit. Quelle und
 Redistributionsbedingungen dokumentiert

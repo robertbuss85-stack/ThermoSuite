@@ -14,7 +14,7 @@ int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("ThermoSuite"));
-    app.setApplicationVersion(QStringLiteral("0.3.0"));
+    app.setApplicationVersion(QStringLiteral(THERMOSUITE_VERSION));
     app.setOrganizationName(QStringLiteral("ThermoSuite"));
 
     QTranslator qtTranslator;
